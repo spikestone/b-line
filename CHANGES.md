@@ -36,12 +36,17 @@ where the card is shared with other programs.
   UI. `to-llama` stops B-Line gracefully (the KV spill is flushed on shutdown) and hands the card back. `status` shows
   B-Line and other model servers.
 - On this host, `~/.local/share/bline/copies.env` (not in the repo; install.sh seeds the file only when it is missing)
-  caps the server at 22 GiB (`XEN_VRAM_CAP_GIB=22`, docs/SMALLCARD.md: a budget, not a fence; ~10 GiB stay with the
-  desktop), 256K context, 1 slot, vision on, `XEN_RESERVE=1.6`, `XEN_PLE_RESIDENT=0` + `XEN_PREFIX_CACHE_GIB=3`
+  caps the server at 21 GiB (`XEN_VRAM_CAP_GIB=21`, docs/SMALLCARD.md: a budget, not a fence; ~10 GiB stay with the
+  desktop), 160K context, 1 slot, vision off (coding does not need image input here), `XEN_RESERVE=1.6` (the stability
+  headroom -- do not lower it, docs/SMALLCARD.md), `XEN_PLE_RESIDENT=0` + `XEN_PREFIX_CACHE_GIB=3`
   (low-RAM host), `XEN_HOT_RANK=auto` with the recorded ranking seeded into `.cache/experts/qwen4-35b-a3b-w4/`, and
   `XEN_EXPERT_EXCHANGE=on` / `XEN_KV_LEND=on` (engine defaults, set explicitly). The preset's 1 MiB context,
   `XEN_VISION=0` and `XEN_PLE_RESIDENT=1` are overridden here: start-server.sh applies the per-model file only for
   keys that neither the environment nor the settings file set.
+- The 21 GiB / 160K / vision-off shape came from the live `intel_gpu_top` reading: the server really holds ~29 GiB
+  (the cap budgets the planning, the graphs and the loader ride on top), so the desktop was down to ~0.3 GiB. Cutting
+  vision (-1.0 GiB) and the KV pool to 160K (-0.8 GiB) and the cap by 1 GiB gives the desktop ~1 GiB back while the
+  freed budget goes to hot experts: 7,316 -> 8,132 of 10,240 whole on the card, cold experts 2,924 -> 2,108.
 - `~/.local/share/bline/copies.env` (continued): decode tuning, the measured `small16` preset's knobs
   (docs/SMALLCARD.md). `XEN_MOE_CPU=auto` + `XEN_MOE_CPU_THREADS=6`: the CPU computes the cold experts from host RAM
   instead of letting them cross PCIe -- the biggest decode lever on a capped card (at the 22 GiB cap 3,486 of 10,240
@@ -50,6 +55,13 @@ where the card is shared with other programs.
   budget goes from 6,754 to ~8,700 of 10,240. `XEN_SAMPLE_THREADS=4` (the serve script exports 8): the sampling pass
   is not the bottleneck at one slot. The CPU path changes the output in the last bits (another summation order);
   everything else is output-identical.
+- Measured with `xenithium-bench` (quick suite, before vs. after the 21 GiB / 160K / vision-off reshaping): benchmark
+  mix 254 -> 272 tok/s (+7 %), agentic mix 237 -> 252 (+6 %), json 290 -> 361 (+25 %), edit 285 -> 341 (+20 %),
+  reasoning 230 -> 256 (+12 %); prefill at every depth faster (2K: +26 %, 8K: +7 %, 32K: +14 %); TTFT down 10-30 %
+  everywhere; 8 concurrent streams 189 -> 247 total tok/s (+30 %). Slower: chat 193 -> 171, code 255 -> 239, and
+  deep decode at 32K depth 208 -> 158 tok/s (the drafter's acceptance drops with the smaller pool: 3.04 -> 2.35
+  tokens per step; the steps themselves got faster, 14.7 -> 12.7 ms). For chat-length and coding sessions -- the
+  workload this host sees -- the reshaping is a clear win; long-document decoding is the trade that paid for it.
 
 ## rc8 (Dec 2026, Eastern, unreleased): the oversized-prefill crash fix, issue #6 follow-ups, background spill saves by default
 
