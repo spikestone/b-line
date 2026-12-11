@@ -69,6 +69,15 @@ where the card is shared with other programs.
   tuned file (an existing one is kept as `copies.env.bak-<timestamp>`) and seeds the recorded hot-expert ranking from
   `models/hot-rank/` into `.cache/experts/<model folder>/hot-rank.xrc`, only when absent (the server's own training
   is newer). docs/install.md "Reinstalling on a host like this one".
+- `scripts/bline-manage.sh` (new): manage B-Line from the terminal. A menu -- `whiptail` on a normal terminal, a plain
+  numbered list on a short one (this host's is 13 rows) -- with the live state and the card in the header, plus a
+  refreshing dashboard. Every action is one of the existing scripts, nothing is duplicated: start / stop / restart /
+  status / logs / models call `bline-ctl.sh`, the handover calls `bline-switch.sh`, and "tuning" shows
+  `~/.local/share/bline/copies.env` and offers to edit it (then restart to apply). "Card" and the header read the
+  `xe` driver's hwmon sensors without root: the package and VRAM temperatures (the `xe` driver numbers them from
+  temp2; temp1 is absent) and, where the driver fills it, the power (on this driver the `power` file is empty, so the
+  wattage is left to an external monitor). Also usable straight from a shell: `bline-manage.sh dashboard|gpu|tuning|
+  start|stop|restart|status|logs|switch|models`.
 
 ## rc8 (Dec 2026, Eastern, unreleased): the oversized-prefill crash fix, issue #6 follow-ups, background spill saves by default
 

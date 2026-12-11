@@ -419,6 +419,25 @@ curl -s http://127.0.0.1:8000/v1/chat/completions \
 
 With `--bits 8` the model name is `qwen4-35b-a3b-w8`.
 
+## Managing from the terminal (`bline-manage.sh`)
+
+`scripts/bline-manage.sh` opens a menu with the live state and the card in the header; it is a thin wrapper over
+`bline-ctl.sh` and `bline-switch.sh`, so it does nothing they do not. On a normal terminal the menu is `whiptail`; on a
+short one (this host's is 13 rows) it falls back to a plain numbered list.
+
+```bash
+scripts/bline-manage.sh                 # the menu (start / stop / restart / logs / card / tuning / handover)
+scripts/bline-manage.sh dashboard       # the live view only: state, card sensors, recent logs (Ctrl-C exits)
+scripts/bline-manage.sh gpu             # the card: every sensor, memory, power
+scripts/bline-manage.sh tuning          # show ~/.local/share/bline/copies.env, offer to edit it
+scripts/bline-manage.sh start|stop|restart|status|logs [NAME]|models|switch to-bline|to-llama|status
+```
+
+The header and `gpu` read the `xe` driver's hwmon sensors without root. The `xe` driver numbers its temperature sensors
+from `temp2` (`temp1` is absent) and labels them (`pkg`, `vram`, `mctrl`, `pcie`, per-channel `vram_ch_*`); the power
+file is empty on this driver, so the wattage is not shown (watch it with an external monitor). `BLINE_MANAGE_REFRESH=S`
+sets the dashboard's refresh interval (default 3 s).
+
 ## Handover from another LLM server (`bline-switch.sh`)
 
 When another server runs on the machine's card (llama-server, Unsloth Studio, ...) and you want B-Line instead -- or
