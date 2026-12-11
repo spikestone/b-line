@@ -62,6 +62,12 @@ where the card is shared with other programs.
   deep decode at 32K depth 208 -> 158 tok/s (the drafter's acceptance drops with the smaller pool: 3.04 -> 2.35
   tokens per step; the steps themselves got faster, 14.7 -> 12.7 ms). For chat-length and coding sessions -- the
   workload this host sees -- the reshaping is a clear win; long-document decoding is the trade that paid for it.
+- `scripts/bline-restore-tuning.sh` + `scripts/data/bline-tuning-b70-shared.env` (new): the tuning above lives in
+  `~/.local/share/bline/copies.env`, which install.sh seeds only when it is missing and only with the low-RAM
+  defaults -- a reinstall or a fresh clone would run uncapped and untuned next to the desktop. The script writes the
+  tuned file (an existing one is kept as `copies.env.bak-<timestamp>`) and seeds the recorded hot-expert ranking from
+  `models/hot-rank/` into `.cache/experts/<model folder>/hot-rank.xrc`, only when absent (the server's own training
+  is newer). docs/install.md "Reinstalling on a host like this one".
 
 ## rc8 (Dec 2026, Eastern, unreleased): the oversized-prefill crash fix, issue #6 follow-ups, background spill saves by default
 

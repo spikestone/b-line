@@ -438,6 +438,34 @@ scripts/bline-switch.sh status     # what runs: B-Line and other model servers
 `to-bline` runs `install.sh` with `BLINE_SPILL_GIB=16` (the KV spill cap per copy; override with
 `BLINE_SPILL_GIB=N scripts/bline-switch.sh to-bline`). Extra arguments after `to-bline` go to `install.sh`.
 
+## Reinstalling on a host like this one (`bline-restore-tuning.sh`)
+
+The repo carries the code (the card guard, `bline-switch.sh`, the docs) and a recorded hot-expert ranking
+(`models/hot-rank/`, 82 KB), but the host tuning lives in `~/.local/share/bline/copies.env`, which `install.sh`
+seeds only when it is missing -- and then only with the low-RAM defaults. On a card shared with the desktop an
+uncapped server plans for the whole card and the desktop starves, so after a reinstall -- or a fresh clone of this
+fork on a machine of the same shape -- put the tuning back with one command:
+
+```bash
+scripts/bline-restore-tuning.sh
+```
+
+It writes the tuned `copies.env` from `scripts/data/bline-tuning-b70-shared.env` (cap 21 GiB, 160K context, vision
+off, the MoE CPU path, the prefill chunk; an existing file is kept as `copies.env.bak-<timestamp>`) and seeds the
+recorded ranking into `.cache/experts/<model folder>/hot-rank.xrc` (a ranking the server has been training while
+serving is newer and is kept). The full order after a system reinstall:
+
+```bash
+# prerequisites first (oneAPI, the Intel GPU driver the installer unpacks), then:
+git clone https://github.com/spikestone/b-line && cd b-line
+scripts/install.sh --model qwen4 --bits 4 --no-serve --downloader native --yes   # downloads ~45 GB, builds, seeds
+scripts/bline-restore-tuning.sh                                                  # the tuning above, in one command
+scripts/bline-switch.sh to-bline                                                 # hand the card over (clock question: no)
+```
+
+The model itself is never in the repo (42 GB, downloaded by the installer); `.gitignore` keeps `models/` out except
+the presets and the ranking.
+
 ## Reach the API from another computer
 
 Everything listens on 127.0.0.1 (this machine only) unless you chose otherwise. The installer stores your choices in
