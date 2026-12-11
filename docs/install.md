@@ -89,7 +89,7 @@ If something goes wrong, see [troubleshooting.md](troubleshooting.md).
 | `--sudo` | allow the root steps (oneAPI via `install-deps.sh`, build tools, card clocks) without asking each time |
 | `--bits 4\|8` | the experts: 4-bit (default, 1 or more cards) or 8-bit experts (2 cards per copy recommended; 1 card works at about 152 tok/s; see "8-bit experts" below) |
 | `--cards N` | use the first N cards (default all, at most 8; up to 16 if you ask, unmeasured) |
-| `--pci LIST` | use exactly these cards, by PCI address, in this order: `--pci c3:00.0,cf:00.0` (or `0000:c3:00.0,...`; `lspci -D` lists them). Instead of `--cards`. A card that another program has open is refused. See "Beside other servers" below. |
+| `--pci LIST` | use exactly these cards, by PCI address, in this order: `--pci c3:00.0,cf:00.0` (or `0000:c3:00.0,...`; `lspci -D` lists them). Instead of `--cards`. A card that another program has open is warned about (the guard never blocks). See "Beside other servers" below. |
 | `--copies-of 1\|2\|4` | cards per server copy. `qwen4`: 2 (default with 2 or more cards) or 1. `qwen38`: 4 (default with 4 or more cards), 2 or 1 |
 | `--p2p MODE` | (`qwen38`) Inter-card transport: `auto` (default: `peer` on one root complex, `host` across root complexes or unknown), `peer`, `host`, or `topo`. |
 | `--unsafe-cross-rc` | (`qwen38`) Override the refusal of `--p2p peer` across multiple PCIe root complexes (reset risk). |
@@ -289,12 +289,12 @@ scripts/install.sh --pci c3:00.0,cf:00.0 --share-host              # later, with
   `/sys/bus/pci/devices/<address>/drm/`) open; it is told apart by its process name or command line (llama.cpp, vLLM,
   Ollama, Unsloth Studio, SGLang, a foreign `xenithium-server`, ...). B-Line's own copies do not count. Everything else
   -- the desktop, browsers, games, monitors -- may hold a card open and is only listed: the guard is about servers, not
-  programs. A busy card stops the install (a warning with `--no-serve`). Processes of other users cannot be seen
-  without root.
+  programs. A busy card is warned about but does not stop the install on this fork -- the guard never blocks, you are
+  responsible for this machine. Processes of other users cannot be seen without root.
 - `--share-host` allows other GPU programs on the other cards, with a warning: they share the host's CPU, RAM, disk and
   PCIe with B-Line, so speeds can be lower than ours (measured on machines to themselves), and a card or PCIe fault can
-  stop every program on the machine. Every copy starts with `XEN_OTHER_SERVER_OK=1`, and `bline-ctl.sh` does not start
-  (or restart) a copy while a model server has one of its cards open (the guard is about servers, not programs -- above).
+  stop every program on the machine. Every copy starts with `XEN_OTHER_SERVER_OK=1`, and `bline-ctl.sh` warns (but does
+  not stop) a start while a model server has one of its cards open (the guard is about servers, not programs -- above).
   The render node is that guard, so with `--share-host` a card in use without one (no `xe` driver bound) stops the install.
 
 ## How the cards are used
@@ -425,11 +425,11 @@ When another server runs on the machine's card (llama-server, Unsloth Studio, ..
 back -- `scripts/bline-switch.sh` does the handover. Nothing is force-killed:
 
 ```bash
-scripts/bline-switch.sh to-bline   # checks that no model server runs (the desktop may stay), runs
-                                   # install.sh (finished steps are skipped; the optional clock
-                                   # question is asked -- answer no to leave the card as it is),
-                                   # waits for /health and prints the API endpoint, model name,
-                                   # key and web UI
+scripts/bline-switch.sh to-bline   # warns if a model server runs (the desktop may stay; nothing
+                                   # blocks), runs install.sh (finished steps are skipped; the
+                                   # optional clock question is asked -- answer no to leave the
+                                   # card as it is), waits for /health and prints the API endpoint,
+                                   # model name, key and web UI
 scripts/bline-switch.sh to-llama   # stops B-Line gracefully (the KV spill is flushed on shutdown);
                                    # the card is free for your other server
 scripts/bline-switch.sh status     # what runs: B-Line and other model servers

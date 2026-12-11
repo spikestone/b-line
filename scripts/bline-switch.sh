@@ -3,9 +3,10 @@
 # Copyright 2026 nxtlvltech. B-Line, built on Niluthon's Xenithium; Apache-2.0 (see LICENSE, NOTICE).
 #
 # bline-switch.sh - the handover between another LLM server on this machine's card (llama-server, Unsloth Studio,
-# vLLM, Ollama, ...) and B-Line. Nothing is force-killed: `to-bline` refuses to go while a program that could serve
-# a model still runs (the desktop may stay -- the card guard blocks model servers, not programs), and `to-llama` stops
-# B-Line gracefully (SIGTERM; the KV spill is flushed on shutdown) and hands the card back.
+# vLLM, Ollama, ...) and B-Line. Nothing is force-killed and nothing blocks: `to-bline` warns about a program that
+# could serve a model still running (the desktop may stay -- the card guard warns about model servers, it never
+# blocks) and goes on, and `to-llama` stops B-Line gracefully (SIGTERM; the KV spill is flushed on shutdown) and
+# hands the card back.
 #
 #   scripts/bline-switch.sh to-bline   hand the card to B-Line (runs scripts/install.sh; finished steps are skipped;
 #                                      extra arguments go to install.sh, e.g. --sudo for the optional clock step)
@@ -36,12 +37,12 @@ case $cmd in
     echo "== bline-switch: to-bline =="
     srv=$(server_pids)
     if [ -n "$srv" ]; then
-      echo "These look like model servers and must be stopped first (nothing is force-killed):" >&2
+      echo "WARNING: these look like model servers and are still running -- B-Line will start beside them and" >&2
+      echo "both will fight the card for VRAM (you are responsible for this machine):" >&2
       printf '  pid %s: %s\n' $srv >&2
-      echo "Quit Unsloth Studio (it takes its llama-server with it), or stop the named process, then run this again." >&2
-      exit 1
+      echo "To hand the card over cleanly, stop them first (Quit Unsloth Studio, it takes its llama-server with it)." >&2
     fi
-    echo "No model server runs; the desktop may stay (the card guard blocks servers, not programs)."
+    echo "The card guard warns about model servers, it never blocks; the desktop may stay."
     echo "Running install.sh (finished steps are skipped) ..."
     cd "$REPO"
     if ! BLINE_SPILL_GIB=16 "$REPO/scripts/install.sh" --model qwen4 --bits 4 --downloader native --yes "${@:2}"; then
@@ -79,7 +80,7 @@ case $cmd in
   status)
     echo "== B-Line =="
     if [ -f "$LAYOUT" ]; then "$CTL" status || true; else echo "no layout ($LAYOUT): install.sh has not served yet"; fi
-    echo "== model servers (would block B-Line) =="
+    echo "== model servers (warned about, never blocked) =="
     srv=$(server_pids)
     if [ -n "$srv" ]; then printf '  pid %s: %s\n' $srv; else echo "  none"; fi
     ;;

@@ -24,14 +24,15 @@ Changes made while bringing this fork up on a single Arc Pro B70 (32 GB, `xe` dr
 on a 30 GiB-RAM host (Ubuntu 26.10). Nothing changes for a machine to itself; the guard change only affects machines
 where the card is shared with other programs.
 
-- `scripts/install.sh`, `scripts/bline-ctl.sh`: the render-node guard now blocks a start only while a program that
-  could serve a model has a card open (llama.cpp, vLLM, Ollama, Unsloth Studio, SGLang, TabbyML, a foreign
-  xenithium-server, ... -- by process name or command line). Everything else -- the desktop, a browser, a game, a
-  monitor -- is allowed to share the card and is only listed (install.sh prints it, bline-ctl.sh logs it to
-  supervisor.log). Before, every process holding a render node blocked the start, so on a machine where the card
-  also drives the display the desktop itself did; the guard is now about servers, not programs.
+- `scripts/install.sh`, `scripts/bline-ctl.sh`, `scripts/bline-switch.sh`: the render-node guard no longer blocks
+  anything -- it warns and goes on (you are responsible for this machine). Before, every process holding a render
+  node blocked the start, so on a machine where the card also drives the display the desktop itself did; then it was
+  narrowed to model servers (llama.cpp, vLLM, Ollama, Unsloth Studio, SGLang, TabbyML, a foreign xenithium-server, ...
+  -- by process name or command line). Now a model server on the card is warned about loudly (install.sh prints it,
+  bline-ctl.sh logs it to supervisor.log, bline-switch.sh to-bline continues with a warning) and everything else --
+  the desktop, a browser, a game, a monitor -- is listed too. The detection is kept for the warning text only.
 - `scripts/bline-switch.sh` (new; docs/install.md "Handover from another LLM server"): the handover between another LLM
-  server and B-Line. `to-bline` refuses to go while a model server runs, then runs install.sh (idempotent;
+  server and B-Line. `to-bline` warns while a model server runs (it does not refuse), then runs install.sh (idempotent;
   `BLINE_SPILL_GIB=16`), waits for `/health` and prints the API endpoint, the served model name, the key and the web
   UI. `to-llama` stops B-Line gracefully (the KV spill is flushed on shutdown) and hands the card back. `status` shows
   B-Line and other model servers.

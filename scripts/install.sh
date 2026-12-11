@@ -913,9 +913,10 @@ if [ -z "${BLINE_SYSFS:-}" ] && ! render_ok; then
   m="you cannot open /dev/dri/renderD* (the cards): add yourself to the render group (sudo usermod -aG render,video \$USER), log out and in, then run again."
   if [ $DRY = 1 ]; then warn "$m"; else die "$m"; fi
 fi
-# the cards in use must be free of model servers: a program that could serve a model, having one of their render
-# nodes open, would fight the server for VRAM. Everything else -- the desktop, a browser, a game, a monitor -- is
-# allowed to share the card; what is open is printed, so it stays visible.
+# The card guard is informational on this fork: nothing blocks the install. A program that could serve a model,
+# having one of their render nodes open, would fight the server for VRAM -- that is warned about, but the install
+# goes on (you are responsible for this machine). Everything else -- the desktop, a browser, a game, a monitor --
+# is allowed to share the card; what is open is printed, so it stays visible.
 NODES=() busy= nonode= open=
 for ((i = 0; i < USE_CARDS; i++)); do
   NODES[$i]=$(render_nodes "${CARD_ADDR[$i]}")
@@ -926,7 +927,7 @@ for ((i = 0; i < USE_CARDS; i++)); do
   done < <(node_holders "${NODES[$i]}")
 done
 [ -z "$open" ] || info "the card is also open in:$open (not a model server; B-Line starts beside it)"
-[ -z "$busy" ] || soft "a model server has the card(s) in use:$busy. A card runs one server at a time: stop that program, or pick other cards with --pci."
+[ -z "$busy" ] || warn "a model server has the card(s) in use:$busy -- starting beside it anyway; a card runs one server at a time and both will fight it for VRAM (you are responsible for this machine; stop that program, or pick other cards with --pci)"
 # beside other programs the render node is the only guard of B-Line's cards (here and in bline-ctl.sh before every start)
 [ -z "$nonode" ] || [ $SHARE = 0 ] || soft "--share-host: no render node found for card(s)$nonode ($SYSFS/bus/pci/devices/<address>/drm/renderD*), so whether another program uses them cannot be checked. Check that the xe driver is bound to them."
 # other GPU programs on the OTHER cards: a xenithium-server B-Line did not start, or any process with another card open

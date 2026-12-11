@@ -137,10 +137,11 @@ holders() {  # holders NODES : "PID COMM" of each process (not ours) that has on
     done
 }
 
-# is_server_proc PID COMM : 0 when the process looks like a program that could serve a model -- a second server on
-# the card would fight it for VRAM. Everything else (the desktop, a browser, a game, a monitor, anything unknown)
-# is allowed to keep the card open: the render-node guard exists for servers, not for programs. COMM is
-# /proc/PID/comm: at most 15 characters, so the name list matches as prefixes; the command line is checked too.
+# is_server_proc PID COMM : 0 when the process looks like a program that could serve a model. On this fork that
+# is only used for the warning text -- nothing blocks a start any more: a second server on the card would fight
+# it for VRAM, so the warning is louder than for the desktop. Everything else (the desktop, a browser, a game, a
+# monitor, anything unknown) is listed too. COMM is /proc/PID/comm: at most 15 characters, so the name list
+# matches as prefixes; the command line is checked too.
 server_names='llama vllm ollama unsloth sglang tabby lmstudio lmdeploy kobold oobabooga llamafile ktransformers text-generation xenithium-serve local-ai'
 is_server_proc() {
   local p=$1 c=$2 cl n
@@ -178,9 +179,10 @@ start_copy() {  # NAME CARDS PORT [RENDER_NODES]
     env+=("XEN_SPILL_BATCH=${XEN_SPILL_BATCH:-1}" "XEN_SPILL_ASYNC=${XEN_SPILL_ASYNC:-1}")
     [ "$MODEL_KIND_L" = qwen38 ] || env+=("XEN_SPILL_STAGE_MIB=${XEN_SPILL_STAGE_MIB:-2048}")
   fi
-  # a card runs one server at a time: never start a copy while a program that could serve a model has one of its
-  # cards open. Everything else -- the desktop, a browser, a game, a monitor -- is allowed to share the card; what
-  # is open is logged, so it stays visible.
+  # The card guard is informational on this fork: nothing blocks a start. A program that could serve a model
+  # having one of the cards open would fight the server for VRAM -- that is warned about loudly, but the start
+  # goes on (you are responsible for this machine). Everything else -- the desktop, a browser, a game, a
+  # monitor -- is listed too, so what is open stays visible.
   held="" open=""
   while read -r p c; do
     [ -n "$p" ] || continue
@@ -188,7 +190,7 @@ start_copy() {  # NAME CARDS PORT [RENDER_NODES]
   done < <(holders "$nodes")
   [ -z "$open" ] || log "$name: the card is also open in:$open (not a model server; starting)"
   held=${held# }
-  if [ -n "$held" ]; then rm -f "$RUN/$name.pid"; log "$name not started: a model server has its card(s) open (pid $held; nodes $nodes)"; return 0; fi
+  [ -z "$held" ] || log "$name: WARNING: a model server has its card(s) open (pid $held; nodes $nodes) -- starting beside it anyway; both will fight the card for VRAM (you are responsible for this machine)"
   # start-server.sh refuses a second xenithium-server; the copies run side by side on different cards (each its own
   # ZE_AFFINITY_MASK, set by the serve scripts from CARD / CARDS), so that check is skipped for them, but only while
   # every running server is one of ours. With share_host=1 (install.sh --share-host) other servers on other cards are
