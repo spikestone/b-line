@@ -137,8 +137,23 @@ holders() {  # holders NODES : "PID COMM" of each process (not ours) that has on
     done
 }
 
+# is_server_proc PID COMM : 0 when the process looks like a program that could serve a model -- a second server on
+# the card would fight it for VRAM. Everything else (the desktop, a browser, a game, a monitor, anything unknown)
+# is allowed to keep the card open: the render-node guard exists for servers, not for programs. COMM is
+# /proc/PID/comm: at most 15 characters, so the name list matches as prefixes; the command line is checked too.
+server_names='llama vllm ollama unsloth sglang tabby lmstudio lmdeploy kobold oobabooga llamafile ktransformers text-generation xenithium-serve local-ai'
+is_server_proc() {
+  local p=$1 c=$2 cl n
+  for n in $server_names; do case $c in "$n"*) return 0 ;; esac; done
+  cl=$(tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null)
+  case " $cl " in
+    *llama*|*vllm*|*ollama*|*unsloth*|*sglang*|*tabby*|*lmstudio*|*lmdeploy*|*text-generation*|*kobold*|*oobabooga*|*llamafile*|*ktransformers*|*--model*|*--mmproj*|*--api-key*) return 0 ;;
+  esac
+  return 1
+}
+
 start_copy() {  # NAME CARDS PORT [RENDER_NODES]
-  local name=$1 cards=$2 port=$3 nodes=${4:--} spill=$BLINE_HOME/spill/$1 script env=() foreign held
+  local name=$1 cards=$2 port=$3 nodes=${4:--} spill=$BLINE_HOME/spill/$1 script env=() foreign held open
   if [ "$MODEL_KIND_L" = qwen38 ]; then
     script=$SCRIPTS/b70/serve-qwen38.sh
     env+=("CARDS=$cards")
@@ -163,9 +178,17 @@ start_copy() {  # NAME CARDS PORT [RENDER_NODES]
     env+=("XEN_SPILL_BATCH=${XEN_SPILL_BATCH:-1}" "XEN_SPILL_ASYNC=${XEN_SPILL_ASYNC:-1}")
     [ "$MODEL_KIND_L" = qwen38 ] || env+=("XEN_SPILL_STAGE_MIB=${XEN_SPILL_STAGE_MIB:-2048}")
   fi
-  # a card runs one server at a time: never start a copy while another program has one of its cards open
-  held=$(holders "$nodes" | tr '\n' ' ')
-  if [ -n "$held" ]; then rm -f "$RUN/$name.pid"; log "$name not started: its card(s) are open in another program (pid ${held% }; nodes $nodes)"; return 0; fi
+  # a card runs one server at a time: never start a copy while a program that could serve a model has one of its
+  # cards open. Everything else -- the desktop, a browser, a game, a monitor -- is allowed to share the card; what
+  # is open is logged, so it stays visible.
+  held="" open=""
+  while read -r p c; do
+    [ -n "$p" ] || continue
+    if is_server_proc "$p" "$c"; then held="$held $p($c)"; else open="$open $p($c)"; fi
+  done < <(holders "$nodes")
+  [ -z "$open" ] || log "$name: the card is also open in:$open (not a model server; starting)"
+  held=${held# }
+  if [ -n "$held" ]; then rm -f "$RUN/$name.pid"; log "$name not started: a model server has its card(s) open (pid $held; nodes $nodes)"; return 0; fi
   # start-server.sh refuses a second xenithium-server; the copies run side by side on different cards (each its own
   # ZE_AFFINITY_MASK, set by the serve scripts from CARD / CARDS), so that check is skipped for them, but only while
   # every running server is one of ours. With share_host=1 (install.sh --share-host) other servers on other cards are

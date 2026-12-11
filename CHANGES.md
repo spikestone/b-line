@@ -18,6 +18,31 @@ settings `scripts/start-server.sh` reads (new: `XEN_PLE_RESIDENT`, `XEN_KV_FP4_Q
 `XEN_OTHER_SERVER_OK`, `XEN_OTHER_CONTAINERS_OK`). Other new settings are passed as extra arguments or environment
 variables.
 
+## Local: one B70 shared with the desktop, and the handover to it (Dec 2026, unreleased)
+
+Changes made while bringing this fork up on a single Arc Pro B70 (32 GB, `xe` driver) that also drives the desktop,
+on a 30 GiB-RAM host (Ubuntu 26.10). Nothing changes for a machine to itself; the guard change only affects machines
+where the card is shared with other programs.
+
+- `scripts/install.sh`, `scripts/bline-ctl.sh`: the render-node guard now blocks a start only while a program that
+  could serve a model has a card open (llama.cpp, vLLM, Ollama, Unsloth Studio, SGLang, TabbyML, a foreign
+  xenithium-server, ... -- by process name or command line). Everything else -- the desktop, a browser, a game, a
+  monitor -- is allowed to share the card and is only listed (install.sh prints it, bline-ctl.sh logs it to
+  supervisor.log). Before, every process holding a render node blocked the start, so on a machine where the card
+  also drives the display the desktop itself did; the guard is now about servers, not programs.
+- `scripts/bline-switch.sh` (new): the handover between another LLM server and B-Line. `to-bline` refuses to go while
+  a server-like program runs, then runs install.sh (idempotent; `BLINE_SHARE_DESKTOP=1 BLINE_SPILL_GIB=16`), waits for
+  `/health` and prints the API endpoint, the served model name, the key and the web UI. `to-llama` stops B-Line
+  gracefully (the KV spill is flushed on shutdown) and hands the card back. `status` shows B-Line, other servers and
+  the card's memory.
+- On this host, `~/.local/share/bline/copies.env` (not in the repo; install.sh seeds the file only when it is missing)
+  caps the server at 22 GiB (`XEN_VRAM_CAP_GIB=22`, docs/SMALLCARD.md: a budget, not a fence; ~10 GiB stay with the
+  desktop), 256K context, 1 slot, vision on, `XEN_RESERVE=1.6`, `XEN_PLE_RESIDENT=0` + `XEN_PREFIX_CACHE_GIB=3`
+  (low-RAM host), `XEN_HOT_RANK=auto` with the recorded ranking seeded into `.cache/experts/qwen4-35b-a3b-w4/`, and
+  `XEN_EXPERT_EXCHANGE=on` / `XEN_KV_LEND=on` (engine defaults, set explicitly). The preset's 1 MiB context,
+  `XEN_VISION=0` and `XEN_PLE_RESIDENT=1` are overridden here: start-server.sh applies the per-model file only for
+  keys that neither the environment nor the settings file set.
+
 ## rc8 (Dec 2026, Eastern, unreleased): the oversized-prefill crash fix, issue #6 follow-ups, background spill saves by default
 
 With KV spill off (the default of the serve scripts) and no request hitting the new error path, rc8 gives the same

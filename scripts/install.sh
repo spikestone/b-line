@@ -357,6 +357,21 @@ node_holders() {  # node_holders NODES : "PID COMM" of each process that has one
       printf '%s %s\n' "$p" "$(cat "/proc/$p/comm" 2>/dev/null || echo '?')"
     done
 }
+# is_server_proc PID COMM : 0 when the process looks like a program that could serve a model -- a second server on
+# the card would fight it for VRAM. Everything else (the desktop, a browser, a game, a monitor, anything unknown)
+# is allowed to keep the card open: the render-node guard exists for servers, not for programs. COMM is
+# /proc/PID/comm: at most 15 characters, so the name list matches as prefixes; the command line is checked too.
+# (The same rule as in bline-ctl.sh.)
+server_names='llama vllm ollama unsloth sglang tabby lmstudio lmdeploy kobold oobabooga llamafile ktransformers text-generation xenithium-serve local-ai'
+is_server_proc() {
+  local p=$1 c=$2 cl n
+  for n in $server_names; do case $c in "$n"*) return 0 ;; esac; done
+  cl=$(tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null)
+  case " $cl " in
+    *llama*|*vllm*|*ollama*|*unsloth*|*sglang*|*tabby*|*lmstudio*|*lmdeploy*|*text-generation*|*kobold*|*oobabooga*|*llamafile*|*ktransformers*|*--model*|*--mmproj*|*--api-key*) return 0 ;;
+  esac
+  return 1
+}
 hf_tool() { if command -v hf >/dev/null 2>&1; then echo hf; elif command -v huggingface-cli >/dev/null 2>&1; then echo huggingface-cli; fi; }
 
 # ---- what is a model folder? (by content, not by name) ----------------------------------------------------------
@@ -898,14 +913,20 @@ if [ -z "${BLINE_SYSFS:-}" ] && ! render_ok; then
   m="you cannot open /dev/dri/renderD* (the cards): add yourself to the render group (sudo usermod -aG render,video \$USER), log out and in, then run again."
   if [ $DRY = 1 ]; then warn "$m"; else die "$m"; fi
 fi
-# the cards in use must be free: a process that has one of their render nodes open (other than our own copies) uses it
-NODES=() busy= nonode=
+# the cards in use must be free of model servers: a program that could serve a model, having one of their render
+# nodes open, would fight the server for VRAM. Everything else -- the desktop, a browser, a game, a monitor -- is
+# allowed to share the card; what is open is printed, so it stays visible.
+NODES=() busy= nonode= open=
 for ((i = 0; i < USE_CARDS; i++)); do
   NODES[$i]=$(render_nodes "${CARD_ADDR[$i]}")
   [ -n "${NODES[$i]}" ] || nonode="$nonode ${CARD_ADDR[$i]}"
-  while read -r hp hc; do [ -n "$hp" ] && busy="$busy ${CARD_ADDR[$i]} (pid $hp $hc)"; done < <(node_holders "${NODES[$i]}")
+  while read -r hp hc; do
+    [ -n "$hp" ] || continue
+    if is_server_proc "$hp" "$hc"; then busy="$busy ${CARD_ADDR[$i]} (pid $hp $hc)"; else open="$open (pid $hp $hc)"; fi
+  done < <(node_holders "${NODES[$i]}")
 done
-[ -z "$busy" ] || soft "card(s) in use by another program:$busy. A card runs one server at a time: stop that program, or pick other cards with --pci."
+[ -z "$open" ] || info "the card is also open in:$open (not a model server; B-Line starts beside it)"
+[ -z "$busy" ] || soft "a model server has the card(s) in use:$busy. A card runs one server at a time: stop that program, or pick other cards with --pci."
 # beside other programs the render node is the only guard of B-Line's cards (here and in bline-ctl.sh before every start)
 [ -z "$nonode" ] || [ $SHARE = 0 ] || soft "--share-host: no render node found for card(s)$nonode ($SYSFS/bus/pci/devices/<address>/drm/renderD*), so whether another program uses them cannot be checked. Check that the xe driver is bound to them."
 # other GPU programs on the OTHER cards: a xenithium-server B-Line did not start, or any process with another card open
