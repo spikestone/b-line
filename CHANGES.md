@@ -30,11 +30,11 @@ where the card is shared with other programs.
   monitor -- is allowed to share the card and is only listed (install.sh prints it, bline-ctl.sh logs it to
   supervisor.log). Before, every process holding a render node blocked the start, so on a machine where the card
   also drives the display the desktop itself did; the guard is now about servers, not programs.
-- `scripts/bline-switch.sh` (new): the handover between another LLM server and B-Line. `to-bline` refuses to go while
-  a server-like program runs, then runs install.sh (idempotent; `BLINE_SHARE_DESKTOP=1 BLINE_SPILL_GIB=16`), waits for
-  `/health` and prints the API endpoint, the served model name, the key and the web UI. `to-llama` stops B-Line
-  gracefully (the KV spill is flushed on shutdown) and hands the card back. `status` shows B-Line, other servers and
-  the card's memory.
+- `scripts/bline-switch.sh` (new; docs/install.md "Handover from another LLM server"): the handover between another LLM
+  server and B-Line. `to-bline` refuses to go while a model server runs, then runs install.sh (idempotent;
+  `BLINE_SPILL_GIB=16`), waits for `/health` and prints the API endpoint, the served model name, the key and the web
+  UI. `to-llama` stops B-Line gracefully (the KV spill is flushed on shutdown) and hands the card back. `status` shows
+  B-Line and other model servers.
 - On this host, `~/.local/share/bline/copies.env` (not in the repo; install.sh seeds the file only when it is missing)
   caps the server at 22 GiB (`XEN_VRAM_CAP_GIB=22`, docs/SMALLCARD.md: a budget, not a fence; ~10 GiB stay with the
   desktop), 256K context, 1 slot, vision on, `XEN_RESERVE=1.6`, `XEN_PLE_RESIDENT=0` + `XEN_PREFIX_CACHE_GIB=3`

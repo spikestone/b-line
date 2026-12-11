@@ -64,7 +64,7 @@ fails, fix the line marked `STOP` and run the same command again: finished steps
 
 | # | Step | What it does | Needs |
 |---|---|---|---|
-| 1 | checks | OS, kernel (7.0 or newer, `xe` driver), the cards (by PCI id: B70 `e223`, B65 `e222`, B60 `e211`; 24 GB B60 cards are accepted with a plain note about the smaller KV pool and fewer hot experts on 1 card; `--pci` picks exact ones), slot link at the root port, access to `/dev/dri/renderD*` (the render group), RAM, memlock hard limit (warns if under 24 GiB so the 21 GB PLE table can be `mlock`ed), disk (a download that stopped half way counts what it has), Docker or host mode, free cards (no other program has their render node open), other GPU programs on the machine (a `xenithium-server` B-Line did not start, or any program with another card open: a stop unless `--share-host`), free ports. Every miss gets a plain explanation. | nothing changed |
+| 1 | checks | OS, kernel (7.0 or newer, `xe` driver), the cards (by PCI id: B70 `e223`, B65 `e222`, B60 `e211`; 24 GB B60 cards are accepted with a plain note about the smaller KV pool and fewer hot experts on 1 card; `--pci` picks exact ones), slot link at the root port, access to `/dev/dri/renderD*` (the render group), RAM, memlock hard limit (warns if under 24 GiB so the 21 GB PLE table can be `mlock`ed), disk (a download that stopped half way counts what it has), Docker or host mode, free cards (no program that could serve a model has their render node open; desktop apps, browsers, games, monitors may share the card and are only listed), other GPU programs on the machine (a `xenithium-server` B-Line did not start, or any program with another card open: a stop unless `--share-host`), free ports. Every miss gets a plain explanation. | nothing changed |
 | 2 | runtime | Intel compute-runtime 26.44.40734.8 + IGC 2.43.9 + gmmlib 22.10.2 unpacked into `~/neo-26.44.40734.8` by `scripts/b70/get-neo-26.44.sh` (sha256 checked, not installed system-wide). Compile tools (cmake, ninja, git, a C++ compiler). Level Zero loader: the system one when its headers are there too (`libze1` + `libze-dev`), else built from source into `~/ze-loader-1.34.0` (`build-ze-loader.sh`). oneAPI 2026.2: found automatically (umbrella or component layout, or the folder `XEN_ONEAPI` names: an umbrella folder, or a conda / pip environment with `bin/icpx` and `lib/`); oneDNN's library and its headers are checked too (a conda environment often has `libdnnl.so` without the headers: point `XEN_DNNL_ROOT` at a oneDNN 3.13 install). If oneAPI is missing, it explains how to get it from Intel's apt repository and offers to run `scripts/install-deps.sh` (see "What needs root"). | downloads (asked); sudo only for oneAPI or build tools (asked, with the reason) |
 | 3 | build | Compiles with oneAPI and runs the CPU tests (`scripts/b70/build.sh --test`, log in `~/.local/share/bline/logs/build.log`), **or**, when a prebuilt engine is pinned and built for exactly this NEO compute runtime and oneAPI release, downloads and verifies that instead (see "Prebuilt engine"). `--build-from-source` always compiles. | 10-20 minutes compiling; a download otherwise |
 | 4 | model | Finds model files by content (see `--model-dir`), else by default downloads our pre-baked 4-bit model `nxtlvltech/Qwen4-35B-A3B-B-Line-int4` (about 45 GB) at a pinned revision (`--bits 8`: the 8-bit one, see "8-bit experts" below); with `--from-source`, or while no revision is pinned in `install.sh` (it then says so and does this), it downloads `Qwen/Qwen4-35B-A3B` at revision `849378c8db0d` (about 106 GB) and bakes it in step 5. The drafter `RadixArk/Qwen4-35B-A3B-Dflash2` at `cb9d9b218715` (0.8 GB) always comes from RadixArk's page. Everything is fetched with the `hf` command. Downloads resume; every file is checked against `scripts/data/*.sha256`, and a check that failed is run again on the next run (a bad file of its own download stops the install until you delete it; files you gave with `--model-dir` only get a warning). The pre-baked model is downloaded into `<model folder>.part` and used only after all of this holds: it has no links and no file that is not in `scripts/data/qwen4-35b-a3b-bline-int4.sha256`, its own `SHA256SUMS` is identical to that list, `config.json` has the 4-bit format this installer reads (`xenithium_bake` `autoround-gpu-public-q4-g128` or `rtn`, `ple_embedding_dtype` `int8`), this checkout contains the commit `ca440bc` that added the format (when it is a git checkout), and every file's sha256 matches. Then the folder is renamed into place, so a stopped or damaged download is never taken for a finished model. With a BF16 source or a baked model already on disk (`--model-dir`), nothing is downloaded for the model. | downloads (asked); `hf` (`pipx install huggingface_hub`, no sudo) |
@@ -285,14 +285,17 @@ scripts/install.sh --pci c3:00.0,cf:00.0 --share-host              # later, with
   Only when the guess is wrong (another Intel GPU is seen by Level Zero too) does it ask about every card. With `--pci`
   or `--share-host` the numbers are never left at the guess: when the probe cannot tell (no probe, or no PCI addresses
   in its answer), the install stops, because a wrong number would start a copy on a card that is not in the list.
-- A card is busy when a process has its render node (`/dev/dri/renderD*`, from `/sys/bus/pci/devices/<address>/drm/`)
-  open; B-Line's own copies do not count. A busy card stops the install (a warning with `--no-serve`). Processes of other
-  users cannot be seen without root.
+- A card is busy when a program that could serve a model has its render node (`/dev/dri/renderD*`, from
+  `/sys/bus/pci/devices/<address>/drm/`) open; it is told apart by its process name or command line (llama.cpp, vLLM,
+  Ollama, Unsloth Studio, SGLang, a foreign `xenithium-server`, ...). B-Line's own copies do not count. Everything else
+  -- the desktop, browsers, games, monitors -- may hold a card open and is only listed: the guard is about servers, not
+  programs. A busy card stops the install (a warning with `--no-serve`). Processes of other users cannot be seen
+  without root.
 - `--share-host` allows other GPU programs on the other cards, with a warning: they share the host's CPU, RAM, disk and
   PCIe with B-Line, so speeds can be lower than ours (measured on machines to themselves), and a card or PCIe fault can
   stop every program on the machine. Every copy starts with `XEN_OTHER_SERVER_OK=1`, and `bline-ctl.sh` does not start
-  (or restart) a copy while another program has one of its cards open. The render node is that guard, so with
-  `--share-host` a card in use without one (no `xe` driver bound) stops the install.
+  (or restart) a copy while a model server has one of its cards open (the guard is about servers, not programs -- above).
+  The render node is that guard, so with `--share-host` a card in use without one (no `xe` driver bound) stops the install.
 
 ## How the cards are used
 
@@ -415,6 +418,25 @@ curl -s http://127.0.0.1:8000/v1/chat/completions \
 ```
 
 With `--bits 8` the model name is `qwen4-35b-a3b-w8`.
+
+## Handover from another LLM server (`bline-switch.sh`)
+
+When another server runs on the machine's card (llama-server, Unsloth Studio, ...) and you want B-Line instead -- or
+back -- `scripts/bline-switch.sh` does the handover. Nothing is force-killed:
+
+```bash
+scripts/bline-switch.sh to-bline   # checks that no model server runs (the desktop may stay), runs
+                                   # install.sh (finished steps are skipped; the optional clock
+                                   # question is asked -- answer no to leave the card as it is),
+                                   # waits for /health and prints the API endpoint, model name,
+                                   # key and web UI
+scripts/bline-switch.sh to-llama   # stops B-Line gracefully (the KV spill is flushed on shutdown);
+                                   # the card is free for your other server
+scripts/bline-switch.sh status     # what runs: B-Line and other model servers
+```
+
+`to-bline` runs `install.sh` with `BLINE_SPILL_GIB=16` (the KV spill cap per copy; override with
+`BLINE_SPILL_GIB=N scripts/bline-switch.sh to-bline`). Extra arguments after `to-bline` go to `install.sh`.
 
 ## Reach the API from another computer
 
