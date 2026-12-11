@@ -42,6 +42,14 @@ where the card is shared with other programs.
   `XEN_EXPERT_EXCHANGE=on` / `XEN_KV_LEND=on` (engine defaults, set explicitly). The preset's 1 MiB context,
   `XEN_VISION=0` and `XEN_PLE_RESIDENT=1` are overridden here: start-server.sh applies the per-model file only for
   keys that neither the environment nor the settings file set.
+- `~/.local/share/bline/copies.env` (continued): decode tuning, the measured `small16` preset's knobs
+  (docs/SMALLCARD.md). `XEN_MOE_CPU=auto` + `XEN_MOE_CPU_THREADS=6`: the CPU computes the cold experts from host RAM
+  instead of letting them cross PCIe -- the biggest decode lever on a capped card (at the 22 GiB cap 3,486 of 10,240
+  experts are cold; with the CPU path the cards keep ~8,700 hot and the CPU finishes the rest). `XEN_PREFILL_CHUNK=1024`
+  (the serve script exports 4,096): a smaller prompt chunk frees activation VRAM for hot experts -- the SERVE_PLAN
+  budget goes from 6,754 to ~8,700 of 10,240. `XEN_SAMPLE_THREADS=4` (the serve script exports 8): the sampling pass
+  is not the bottleneck at one slot. The CPU path changes the output in the last bits (another summation order);
+  everything else is output-identical.
 
 ## rc8 (Dec 2026, Eastern, unreleased): the oversized-prefill crash fix, issue #6 follow-ups, background spill saves by default
 
