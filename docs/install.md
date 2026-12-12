@@ -469,8 +469,8 @@ fork on a machine of the same shape -- put the tuning back with one command:
 scripts/bline-restore-tuning.sh
 ```
 
-It writes the tuned `copies.env` from `scripts/data/bline-tuning-b70-shared.env` (cap 21 GiB, 160K context, vision
-off, the MoE CPU path, the prefill chunk; an existing file is kept as `copies.env.bak-<timestamp>`) and seeds the
+It writes the tuned `copies.env` from `scripts/data/bline-tuning-b70-shared.env` (cap 25 GiB, 256K context, vision
+on, the MoE CPU path, the prefill chunk; an existing file is kept as `copies.env.bak-<timestamp>`) and seeds the
 recorded ranking into `.cache/experts/<model folder>/hot-rank.xrc` (a ranking the server has been training while
 serving is newer and is kept). The full order after a system reinstall:
 

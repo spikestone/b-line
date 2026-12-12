@@ -29,7 +29,7 @@ if [[ -e $DST ]]; then
   echo "kept your existing tuning as $BAK"
 fi
 ( umask 077; cp "$TEMPLATE" "$DST" )
-echo "wrote $DST (cap 21 GiB, 160K context, vision off, MoE CPU path, prefill chunk 1024 -- the file's comments say what each line is for)"
+echo "wrote $DST (cap 25 GiB, 256K context, vision on, MoE CPU path, prefill chunk 1024 -- the file's comments say what each line is for)"
 
 # 2) the recorded hot-expert ranking (the model folder from the layout, then paths.conf, then the usual place)
 MODEL=$(sed -n 's|^model=||p' "$BLINE_HOME/layout" 2>/dev/null | head -1 || true)

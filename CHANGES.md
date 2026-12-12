@@ -37,23 +37,25 @@ where the card is shared with other programs.
   UI. `to-llama` stops B-Line gracefully (the KV spill is flushed on shutdown) and hands the card back. `status` shows
   B-Line and other model servers.
 - On this host, `~/.local/share/bline/copies.env` (not in the repo; install.sh seeds the file only when it is missing)
-  caps the server at 21 GiB (`XEN_VRAM_CAP_GIB=21`, docs/SMALLCARD.md: a budget, not a fence; ~10 GiB stay with the
-  desktop), 160K context, 1 slot, vision off (coding does not need image input here), `XEN_RESERVE=1.6` (the stability
-  headroom -- do not lower it, docs/SMALLCARD.md), `XEN_PLE_RESIDENT=0` + `XEN_PREFIX_CACHE_GIB=3`
-  (low-RAM host), `XEN_HOT_RANK=auto` with the recorded ranking seeded into `.cache/experts/qwen4-35b-a3b-w4/`, and
-  `XEN_EXPERT_EXCHANGE=on` / `XEN_KV_LEND=on` (engine defaults, set explicitly). The preset's 1 MiB context,
-  `XEN_VISION=0` and `XEN_PLE_RESIDENT=1` are overridden here: start-server.sh applies the per-model file only for
-  keys that neither the environment nor the settings file set.
-- The 21 GiB / 160K / vision-off shape came from the live `intel_gpu_top` reading: the server really holds ~29 GiB
-  (the cap budgets the planning, the graphs and the loader ride on top), so the desktop was down to ~0.3 GiB. Cutting
-  vision (-1.0 GiB) and the KV pool to 160K (-0.8 GiB) and the cap by 1 GiB gives the desktop ~1 GiB back while the
-  freed budget goes to hot experts: 7,316 -> 8,132 of 10,240 whole on the card, cold experts 2,924 -> 2,108.
+  caps the server at 25 GiB (`XEN_VRAM_CAP_GIB=25`, docs/SMALLCARD.md: a budget, not a fence; ~6 GiB stay with the
+  desktop), 256K context, 1 slot, vision on, `XEN_RESERVE=1.6` (the stability headroom -- do not lower it,
+  docs/SMALLCARD.md), `XEN_PLE_RESIDENT=0` + `XEN_PREFIX_CACHE_GIB=3` (low-RAM host), `XEN_HOT_RANK=auto` with the
+  recorded ranking seeded into `.cache/experts/qwen4-35b-a3b-w4/`, and `XEN_EXPERT_EXCHANGE=on` / `XEN_KV_LEND=on`
+  (engine defaults, set explicitly). At the 25 GiB cap the server runs 9,810 of 10,240 experts hot (430 cold, caught
+  by KV lending + the CPU path). The preset's 1 MiB context, `XEN_VISION=0` and `XEN_PLE_RESIDENT=1` are overridden
+  here: start-server.sh applies the per-model file only for keys that neither the environment nor the settings file set.
+- The shape moved twice. First to 21 GiB / 160K / vision-off, when `intel_gpu_top` showed the uncapped server really
+  holding ~29 GiB and the desktop down to ~0.3 GiB. Then, once that reshaping freed enough that ~12 GiB stayed free
+  beside the server, back up to 25 GiB / 256K / vision-on: the +4 GiB cap and the restored 256K pool lift the hot
+  experts to 9,810 of 10,240 while the desktop still has ~6 GiB, and the bigger KV pool recovers the drafter's
+  acceptance at depth (deep decode at 32K: 158 -> 213 tok/s).
 - `~/.local/share/bline/copies.env` (continued): decode tuning, the measured `small16` preset's knobs
   (docs/SMALLCARD.md). `XEN_MOE_CPU=auto` + `XEN_MOE_CPU_THREADS=6`: the CPU computes the cold experts from host RAM
-  instead of letting them cross PCIe -- the biggest decode lever on a capped card (at the 22 GiB cap 3,486 of 10,240
-  experts are cold; with the CPU path the cards keep ~8,700 hot and the CPU finishes the rest). `XEN_PREFILL_CHUNK=1024`
-  (the serve script exports 4,096): a smaller prompt chunk frees activation VRAM for hot experts -- the SERVE_PLAN
-  budget goes from 6,754 to ~8,700 of 10,240. `XEN_SAMPLE_THREADS=4` (the serve script exports 8): the sampling pass
+  instead of letting them cross PCIe -- the biggest decode lever on a capped card (at the 25 GiB cap 430 of 10,240
+  experts stay cold; the CPU path finishes them and is the safety net if the cap is ever lowered). `XEN_PREFILL_CHUNK=1024`
+  (the serve script exports 4,096): a smaller prompt chunk frees activation VRAM for hot experts (docs/SMALLCARD.md
+  measures the effect; at the 25 GiB cap it helps lift the hot count to 9,810 of 10,240). `XEN_SAMPLE_THREADS=4`
+  (the serve script exports 8): the sampling pass
   is not the bottleneck at one slot. The CPU path changes the output in the last bits (another summation order);
   everything else is output-identical.
 - Measured with `xenithium-bench` (quick suite, before vs. after the 21 GiB / 160K / vision-off reshaping): benchmark
@@ -63,6 +65,13 @@ where the card is shared with other programs.
   deep decode at 32K depth 208 -> 158 tok/s (the drafter's acceptance drops with the smaller pool: 3.04 -> 2.35
   tokens per step; the steps themselves got faster, 14.7 -> 12.7 ms). For chat-length and coding sessions -- the
   workload this host sees -- the reshaping is a clear win; long-document decoding is the trade that paid for it.
+- Measured with `xenithium-bench` (quick suite, the 21 GiB / 160K run vs. the 25 GiB / 256K / vision-on run): benchmark
+  mix 272 -> 281 tok/s (+3.6 %), agentic mix 252 -> 263 (+4.4 %), math 363 -> 433 (+19.3 %), prose 196 -> 219
+  (+11.9 %), reasoning 256 -> 271 (+5.7 %), json 361 -> 373, summary 311 -> 323; TTFT down 9-32 % across every
+  category; concurrency total tok/s +10 % (1 stream 223 -> 247, 8 streams 247 -> 271); prefill at 8K +20.4 %, 32K
+  +13.5 %; efficiency 1.17 -> 1.25 tok/J (+6.9 %) at 196 -> 207 W. And the regression the 160K reshaping introduced is
+  undone: deep decode at 32K 158 -> 213 tok/s (+34.7 %, cold TTFT 8254 -> 5622 ms), because the 256K pool restores the
+  drafter's acceptance at depth. The cap-25 shape wins on speed and on long-context ability together, with no trade.
 - `scripts/bline-restore-tuning.sh` + `scripts/data/bline-tuning-b70-shared.env` (new): the tuning above lives in
   `~/.local/share/bline/copies.env`, which install.sh seeds only when it is missing and only with the low-RAM
   defaults -- a reinstall or a fresh clone would run uncapped and untuned next to the desktop. The script writes the
