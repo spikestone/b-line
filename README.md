@@ -7,6 +7,17 @@
 > and the sections below ("Qwen4-35B-A3B on Intel Arc Pro B70", "Qwen3.8-Flash-Next on Intel Arc Pro B70") are ours; the rest of this README is upstream's
 > (its heading was "Xenithium"), unchanged.
 
+> **⚠️ Build-blocked on this toolchain (Dec 2026) — start the server, don't reinstall.** Intel `ocloc` 26.27
+> segfaults when compiling for Battlemage (`bmg`), so the GPU targets cannot link on this box
+> ([docs/known-issues.md](docs/known-issues.md)). Do **not** re-run `scripts/install.sh` until that is fixed: its
+> build step deletes `build/xenithium-server` before linking, and the `ocloc` segfault then leaves the binary
+> missing — which is exactly how the server disappeared once already. The rescued pre-rc9 binary sits at
+> `build/xenithium-server` (backup: `~/.local/share/bline/backup/xenithium-server.pre-ocloc-bug`). Start the stack
+> with `scripts/bline-ctl.sh start`, check it with `scripts/bline-ctl.sh status`. `scripts/start-server.sh` adapts
+> to the older binary by itself (it drops the rc9-only `--max-body-bytes` flag when the binary does not know it,
+> and passes it again automatically once a rc9+ build exists). When a working `ocloc` arrives, a normal build
+> brings the rc9 features back.
+
 ## Qwen4-35B-A3B on Intel Arc Pro B70 (B-Line)
 
 ![Qwen4-35B-A3B on Intel Arc Pro B70: 439 tok/s for 1 user on 2 cards (439-443 over runs), 322 tok/s median for 1 user on 1 card (141 with the drafter off), 1,122 tok/s total for 16 users on 2 cards, and a 1M-token prompt tested on 2 cards](docs/images/hero.png)
